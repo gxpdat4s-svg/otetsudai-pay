@@ -1,0 +1,1226 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>お手伝いPay - おこづかい管理アプリ</title>
+
+    <!-- PWA Essentials -->
+    <meta name="theme-color" content="#ff0033">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="apple-mobile-web-app-title" content="お手伝いPay">
+    <link rel="manifest" href="./manifest.json">
+    <!-- Inline SVG Data URI Icon (Red rounded square #ff0033 with white star/coin & "P" motif) -->
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='44' fill='%23ff0033'/%3E%3Ccircle cx='96' cy='96' r='64' fill='%23ffffff'/%3E%3Ctext x='96' y='120' text-anchor='middle' font-family='sans-serif' font-size='84' font-weight='900' fill='%23ff0033'%3EP%3C/text%3E%3Cpath d='M146 34l4 10 10 4-10 4-4 10-4-10-10-4 10-4z' fill='%23ffb800'/%3E%3C/svg%3E">
+    <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='44' fill='%23ff0033'/%3E%3Ccircle cx='96' cy='96' r='64' fill='%23ffffff'/%3E%3Ctext x='96' y='120' text-anchor='middle' font-family='sans-serif' font-size='84' font-weight='900' fill='%23ff0033'%3EP%3C/text%3E%3Cpath d='M146 34l4 10 10 4-10 4-4 10-4-10-10-4 10-4z' fill='%23ffb800'/%3E%3C/svg%3E">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;500;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"M PLUS Rounded 1c"', 'sans-serif'],
+                    },
+                    colors: {
+                        payred: {
+                            DEFAULT: '#FF0033',
+                            dark: '#E0002D',
+                            light: '#FFEBEE',
+                        },
+                        paygold: {
+                            DEFAULT: '#FFB800',
+                            light: '#FFF8E1',
+                        },
+                        paygreen: {
+                            DEFAULT: '#00C853',
+                            light: '#E8F5E9',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #e5e7eb;
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior-y: none;
+        }
+        /* カスタムスクロールバー非表示 */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* トーストアニメーション */
+        @keyframes slideDown {
+            0% { transform: translate(-50%, -100%); opacity: 0; }
+            15% { transform: translate(-50%, calc(12px + env(safe-area-inset-top))); opacity: 1; }
+            85% { transform: translate(-50%, calc(12px + env(safe-area-inset-top))); opacity: 1; }
+            100% { transform: translate(-50%, -100%); opacity: 0; }
+        }
+        .toast-anim {
+            animation: slideDown 2.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        /* ボタンのぷにっと感 */
+        .btn-bounce:active {
+            transform: scale(0.95);
+        }
+        /* スマホフレーム & Safe Area Insets 対応 */
+        .app-frame {
+            max-width: 430px;
+            margin: 0 auto;
+            min-height: 100vh;
+            background-color: #F4F5F7;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.12);
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            padding-bottom: calc(80px + env(safe-area-inset-bottom));
+        }
+        .safe-header {
+            padding-top: calc(12px + env(safe-area-inset-top));
+        }
+        .safe-bottom-nav {
+            padding-bottom: calc(8px + env(safe-area-inset-bottom));
+        }
+    </style>
+</head>
+<body class="text-gray-800">
+
+    <!-- 紙吹雪演出用フルスクリーンCanvas -->
+    <canvas id="confetti-canvas" class="fixed inset-0 w-full h-full pointer-events-none z-50"></canvas>
+
+    <!-- アプリ本体フレーム -->
+    <div id="app" class="app-frame">
+
+        <!-- トースト通知エリア -->
+        <div id="toast-container" class="fixed top-0 left-1/2 z-50 pointer-events-none w-full max-w-[400px]"></div>
+
+        <!-- ヘッダー（PayPay風） -->
+        <header class="bg-white sticky top-0 z-30 shadow-sm px-4 pb-2 rounded-b-2xl safe-header">
+            <div class="flex items-center justify-between mb-2">
+                <div class="flex items-center space-x-2">
+                    <div class="w-8 h-8 rounded-full bg-payred flex items-center justify-center text-white font-extrabold text-lg shadow-sm">
+                        P
+                    </div>
+                    <h1 class="font-extrabold text-lg tracking-tight text-gray-800">お手伝い<span class="text-payred">Pay</span></h1>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <!-- 保護者モード切替バッジ -->
+                    <button onclick="openParentMode()" class="flex items-center space-x-1 bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-full text-xs font-bold text-gray-700 transition btn-bounce relative">
+                        <i data-lucide="shield-check" class="w-3.5 h-3.5 text-payred"></i>
+                        <span>ママ・パパ</span>
+                        <span id="header-pending-badge" class="hidden absolute -top-1 -right-1 w-4 h-4 bg-payred text-white text-[10px] rounded-full flex items-center justify-center font-bold shadow-sm">0</span>
+                    </button>
+                    <!-- 設定ボタン -->
+                    <button onclick="openSettingsModal()" class="p-1.5 text-gray-500 hover:bg-gray-100 rounded-full transition btn-bounce" title="設定">
+                        <i data-lucide="settings" class="w-5 h-5"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 子供の名前切り替えタブ -->
+            <div id="child-tabs" class="flex space-x-2 overflow-x-auto no-scrollbar py-1">
+                <!-- JSで動的生成 -->
+            </div>
+        </header>
+
+        <!-- メインコンテンツエリア -->
+        <main id="main-content" class="flex-1 px-4 pt-4 space-y-4 overflow-y-auto">
+            <!-- JSで各タブの中身を描画 -->
+        </main>
+
+        <!-- 下部ナビゲーションバー（固定・Safe Area対応） -->
+        <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] bg-white/95 backdrop-blur-md border-t border-gray-200 px-2 pt-1.5 z-30 shadow-[0_-4px_20px_rgba(0,0,0,0.05)] safe-bottom-nav">
+            <div class="grid grid-cols-4 gap-1">
+                <button onclick="switchTab('home')" id="nav-home" class="flex flex-col items-center py-1 rounded-xl transition btn-bounce text-payred">
+                    <i data-lucide="home" class="w-6 h-6 mb-0.5"></i>
+                    <span class="text-[10px] font-bold">ホーム</span>
+                </button>
+                <button onclick="switchTab('tasks')" id="nav-tasks" class="flex flex-col items-center py-1 rounded-xl transition btn-bounce text-gray-400">
+                    <i data-lucide="check-circle-2" class="w-6 h-6 mb-0.5"></i>
+                    <span class="text-[10px] font-bold">お手伝い</span>
+                </button>
+                <button onclick="switchTab('rewards')" id="nav-rewards" class="flex flex-col items-center py-1 rounded-xl transition btn-bounce text-gray-400">
+                    <i data-lucide="gift" class="w-6 h-6 mb-0.5"></i>
+                    <span class="text-[10px] font-bold">ごほうび</span>
+                </button>
+                <button onclick="switchTab('history')" id="nav-history" class="flex flex-col items-center py-1 rounded-xl transition btn-bounce text-gray-400">
+                    <i data-lucide="scroll-text" class="w-6 h-6 mb-0.5"></i>
+                    <span class="text-[10px] font-bold">履歴</span>
+                </button>
+            </div>
+        </nav>
+
+        <!-- モーダル（設定 / 保護者モード / 確認 / ホーム追加ガイド） -->
+        <div id="modal-overlay" class="fixed inset-0 bg-black/50 z-40 hidden flex items-end sm:items-center justify-center p-0 sm:p-4 backdrop-blur-[2px]">
+            <div id="modal-content" class="bg-white w-full max-w-[430px] rounded-t-3xl sm:rounded-3xl max-h-[88vh] overflow-y-auto p-5 shadow-2xl transform transition-all" style="padding-bottom: calc(20px + env(safe-area-inset-bottom));">
+                <!-- JSで動的生成 -->
+            </div>
+        </div>
+
+        <!-- JSONインポート用隠しinput -->
+        <input type="file" id="import-file-input" accept="application/json" class="hidden" onchange="handleImportFile(event)">
+
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. PWA Service Worker 登録 & インストール制御
+        // ==========================================
+        let deferredInstallPrompt = null;
+
+        if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+            navigator.serviceWorker.register('./sw.js').catch(() => {});
+        }
+
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredInstallPrompt = e;
+        });
+
+        function isStandaloneMode() {
+            return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+        }
+
+        function isIOS() {
+            return /iphone|ipad|ipod/i.test(navigator.userAgent);
+        }
+
+        async function openInstallGuide() {
+            if (isStandaloneMode()) {
+                showToast('✅ すでにホーム画面アプリとして起動中です！', 'success');
+                return;
+            }
+            if (deferredInstallPrompt) {
+                deferredInstallPrompt.prompt();
+                const { outcome } = await deferredInstallPrompt.userChoice;
+                if (outcome === 'accepted') {
+                    showToast('🎉 ホーム画面に追加されました！', 'gold');
+                }
+                deferredInstallPrompt = null;
+                return;
+            }
+            // iOS Safari または beforeinstallprompt 非対応ブラウザ向けガイド
+            openModal(`
+                <div class="text-center">
+                    <div class="w-16 h-16 mx-auto mb-3 rounded-2xl bg-payred flex items-center justify-center text-white text-3xl font-extrabold shadow-md">
+                        P
+                    </div>
+                    <h2 class="text-lg font-extrabold text-gray-800 mb-1">ホーム画面に追加しよう！</h2>
+                    <p class="text-xs text-gray-500 mb-4">アプリみたいにワンタップで開けるよ</p>
+
+                    <div class="text-left space-y-3 bg-gray-50 p-4 rounded-2xl mb-5">
+                        ${isIOS() ? `
+                            <div class="flex items-start space-x-3">
+                                <span class="w-6 h-6 rounded-full bg-payred text-white text-xs font-bold flex items-center justify-center shrink-0">1</span>
+                                <p class="text-xs text-gray-700 leading-relaxed">
+                                    Safariの画面下にある<br><strong class="text-gray-900">共有ボタン（□に↑）</strong>をタップ
+                                </p>
+                            </div>
+                            <div class="flex items-start space-x-3">
+                                <span class="w-6 h-6 rounded-full bg-payred text-white text-xs font-bold flex items-center justify-center shrink-0">2</span>
+                                <p class="text-xs text-gray-700 leading-relaxed">
+                                    メニューを下にスクロールして<br><strong class="text-gray-900">「ホーム画面に追加」</strong>をタップ
+                                </p>
+                            </div>
+                            <div class="flex items-start space-x-3">
+                                <span class="w-6 h-6 rounded-full bg-payred text-white text-xs font-bold flex items-center justify-center shrink-0">3</span>
+                                <p class="text-xs text-gray-700 leading-relaxed">
+                                    右上の<strong class="text-gray-900">「追加」</strong>をタップして完了！
+                                </p>
+                            </div>
+                        ` : `
+                            <div class="flex items-start space-x-3">
+                                <span class="w-6 h-6 rounded-full bg-payred text-white text-xs font-bold flex items-center justify-center shrink-0">1</span>
+                                <p class="text-xs text-gray-700 leading-relaxed">
+                                    ブラウザ右上の<strong class="text-gray-900">メニュー（︙）</strong>または<strong class="text-gray-900">共有ボタン（□↑）</strong>をタップ
+                                </p>
+                            </div>
+                            <div class="flex items-start space-x-3">
+                                <span class="w-6 h-6 rounded-full bg-payred text-white text-xs font-bold flex items-center justify-center shrink-0">2</span>
+                                <p class="text-xs text-gray-700 leading-relaxed">
+                                    <strong class="text-gray-900">「ホーム画面に追加」</strong>または<strong class="text-gray-900">「アプリをインストール」</strong>を選択して完了！
+                                </p>
+                            </div>
+                        `}
+                    </div>
+
+                    <button onclick="closeModal()" class="w-full py-3 rounded-2xl bg-gray-900 text-white font-bold text-sm btn-bounce">
+                        わかった！
+                    </button>
+                </div>
+            `);
+        }
+
+        // ==========================================
+        // 2. 初期データと localStorage 管理
+        // ==========================================
+        const STORAGE_KEY = 'otetsudai_pay_data_v1';
+
+        const DEFAULT_DATA = {
+            activeChildId: 'child_1',
+            hideBalance: false,
+            instantApprove: false,
+            children: [
+                {
+                    id: 'child_1',
+                    name: 'はなちゃん',
+                    icon: '👧',
+                    color: '#FF0033',
+                    balance: 450,
+                    monthlyGoal: 1000,
+                    monthlyEarned: 450
+                },
+                {
+                    id: 'child_2',
+                    name: 'たろうくん',
+                    icon: '👦',
+                    color: '#007AFF',
+                    balance: 280,
+                    monthlyGoal: 1000,
+                    monthlyEarned: 280
+                }
+            ],
+            tasks: [
+                { id: 't1', title: 'お皿はこび', reward: 10, icon: '🍽️' },
+                { id: 't2', title: 'くつならべ', reward: 10, icon: '👟' },
+                { id: 't3', title: 'おふろそうじ', reward: 30, icon: '🛁' },
+                { id: 't4', title: 'おかたづけ', reward: 20, icon: '🧸' },
+                { id: 't5', title: 'おんどく・勉強', reward: 20, icon: '📚' },
+                { id: 't6', title: 'せんたくものたたみ', reward: 30, icon: '👕' }
+            ],
+            rewards: [
+                { id: 'r1', title: 'お菓子 1つ', cost: 100, icon: '🍪' },
+                { id: 'r2', title: 'ゲーム時間 +30分', cost: 150, icon: '🎮' },
+                { id: 'r3', title: 'ガチャガチャ 1回', cost: 300, icon: '🔮' },
+                { id: 'r4', title: 'おこづかい(現金) 500円', cost: 500, icon: '💴' }
+            ],
+            pendingReports: [
+                {
+                    id: 'p_init_1',
+                    childId: 'child_1',
+                    taskId: 't1',
+                    title: 'お皿はこび',
+                    reward: 10,
+                    icon: '🍽️',
+                    date: new Date().toISOString()
+                }
+            ],
+            history: [
+                {
+                    id: 'h1',
+                    childId: 'child_1',
+                    type: 'earn',
+                    title: 'おふろそうじ',
+                    amount: 30,
+                    icon: '🛁',
+                    date: new Date(Date.now() - 86400000).toISOString()
+                },
+                {
+                    id: 'h2',
+                    childId: 'child_1',
+                    type: 'spend',
+                    title: 'お菓子 1つ',
+                    amount: 100,
+                    icon: '🍪',
+                    date: new Date(Date.now() - 172800000).toISOString()
+                }
+            ]
+        };
+
+        let state = loadData();
+        let currentTab = 'home';
+
+        function loadData() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) return JSON.parse(raw);
+            } catch (e) {
+                console.error('Failed to load data:', e);
+            }
+            return JSON.parse(JSON.stringify(DEFAULT_DATA));
+        }
+
+        function saveData() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+                updatePendingBadge();
+            } catch (e) {
+                console.error('Failed to save data:', e);
+            }
+        }
+
+        function getActiveChild() {
+            return state.children.find(c => c.id === state.activeChildId) || state.children[0];
+        }
+
+        // ==========================================
+        // 3. Web Audio API「チャリン♪」音 & 自作紙吹雪Canvas
+        // ==========================================
+        function playChalinSound() {
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const now = ctx.currentTime;
+
+                const notes = [
+                    { freq: 1318.5, start: 0, dur: 0.12 },   // E6
+                    { freq: 1760.0, start: 0.08, dur: 0.25 } // A6
+                ];
+
+                notes.forEach(n => {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(n.freq, now + n.start);
+                    gain.gain.setValueAtTime(0.001, now + n.start);
+                    gain.gain.exponentialRampToValueAtTime(0.25, now + n.start + 0.015);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + n.start + n.dur);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(now + n.start);
+                    osc.stop(now + n.start + n.dur + 0.02);
+                });
+            } catch (e) {
+                // 再生不可環境では静かにスキップ
+            }
+        }
+
+        function triggerConfetti() {
+            const canvas = document.getElementById('confetti-canvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+
+            const colors = ['#FF0033', '#FFB800', '#00C853', '#3B82F6', '#FFFFFF'];
+            const particles = [];
+            for (let i = 0; i < 65; i++) {
+                particles.push({
+                    x: canvas.width / 2,
+                    y: canvas.height * 0.45,
+                    vx: (Math.random() - 0.5) * 14,
+                    vy: (Math.random() - 0.85) * 14,
+                    size: Math.random() * 8 + 4,
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    rot: Math.random() * 360,
+                    vrot: (Math.random() - 0.5) * 12,
+                    life: 1
+                });
+            }
+
+            function animate() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                let alive = false;
+                particles.forEach(p => {
+                    if (p.life <= 0) return;
+                    alive = true;
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.vy += 0.35; // gravity
+                    p.rot += p.vrot;
+                    p.life -= 0.018;
+
+                    ctx.save();
+                    ctx.translate(p.x, p.y);
+                    ctx.rotate((p.rot * Math.PI) / 180);
+                    ctx.globalAlpha = Math.max(0, p.life);
+                    ctx.fillStyle = p.color;
+                    ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+                    ctx.restore();
+                });
+                if (alive) {
+                    requestAnimationFrame(animate);
+                } else {
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                }
+            }
+            requestAnimationFrame(animate);
+        }
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bgClass = type === 'success' ? 'bg-gray-900 text-white' :
+                            type === 'gold' ? 'bg-paygold text-gray-900' :
+                            'bg-payred text-white';
+
+            toast.className = `toast-anim mx-auto px-5 py-3 rounded-2xl shadow-xl font-bold text-sm flex items-center justify-center space-x-2 w-fit max-w-[90%] ${bgClass}`;
+            toast.innerHTML = `<span>${message}</span>`;
+
+            container.innerHTML = '';
+            container.appendChild(toast);
+            setTimeout(() => {
+                if (toast.parentNode) toast.parentNode.removeChild(toast);
+            }, 2900);
+        }
+
+        // ==========================================
+        // 4. ヘッダー・タブ描画
+        // ==========================================
+        function renderHeaderTabs() {
+            const container = document.getElementById('child-tabs');
+            container.innerHTML = state.children.map(child => {
+                const isActive = child.id === state.activeChildId;
+                return `
+                    <button onclick="selectChild('${child.id}')" 
+                        class="flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full text-sm font-bold whitespace-nowrap transition btn-bounce ${
+                            isActive 
+                            ? 'bg-gray-900 text-white shadow-md' 
+                            : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                        }">
+                        <span>${child.icon}</span>
+                        <span>${escapeHtml(child.name)}</span>
+                    </button>
+                `;
+            }).join('');
+            updatePendingBadge();
+        }
+
+        function updatePendingBadge() {
+            const badge = document.getElementById('header-pending-badge');
+            const count = state.pendingReports.length;
+            if (count > 0) {
+                badge.textContent = count;
+                badge.classList.remove('hidden');
+            } else {
+                badge.classList.add('hidden');
+            }
+        }
+
+        function selectChild(childId) {
+            state.activeChildId = childId;
+            saveData();
+            renderHeaderTabs();
+            renderMain();
+        }
+
+        function switchTab(tab) {
+            currentTab = tab;
+            ['home', 'tasks', 'rewards', 'history'].forEach(n => {
+                const el = document.getElementById(`nav-${n}`);
+                if (n === tab) {
+                    el.classList.remove('text-gray-400');
+                    el.classList.add('text-payred');
+                } else {
+                    el.classList.remove('text-payred');
+                    el.classList.add('text-gray-400');
+                }
+            });
+            renderMain();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // ==========================================
+        // 5. メインコンテンツ描画（4画面）
+        // ==========================================
+        function renderMain() {
+            const main = document.getElementById('main-content');
+            if (currentTab === 'home') {
+                main.innerHTML = renderHomeView();
+            } else if (currentTab === 'tasks') {
+                main.innerHTML = renderTasksView();
+            } else if (currentTab === 'rewards') {
+                main.innerHTML = renderRewardsView();
+            } else if (currentTab === 'history') {
+                main.innerHTML = renderHistoryView();
+            }
+            lucide.createIcons();
+        }
+
+        function renderHomeView() {
+            const child = getActiveChild();
+            const goalPercent = Math.min(100, Math.round((child.monthlyEarned / Math.max(1, child.monthlyGoal)) * 100));
+            const myPending = state.pendingReports.filter(p => p.childId === child.id);
+            const displayBalance = state.hideBalance ? '••••' : child.balance.toLocaleString();
+
+            return `
+                <!-- 1. PayPay風 残高カード -->
+                <div class="bg-white rounded-3xl p-5 shadow-sm border border-gray-100 relative overflow-hidden">
+                    <div class="absolute -right-8 -top-8 w-28 h-28 bg-payred/5 rounded-full pointer-events-none"></div>
+
+                    <div class="flex items-center justify-between mb-1">
+                        <div class="flex items-center space-x-2">
+                            <span class="text-xs font-bold text-gray-500">お手伝い残高</span>
+                            <span class="bg-paygold-light text-yellow-700 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                                今月 ${goalPercent}% たっせい!
+                            </span>
+                        </div>
+                        <button onclick="toggleHideBalance()" class="p-1.5 text-gray-400 hover:text-gray-600 rounded-full transition" title="金額の表示切替">
+                            <i data-lucide="${state.hideBalance ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+
+                    <div class="flex items-baseline space-x-1 my-1">
+                        <span class="text-2xl font-extrabold text-gray-800">¥</span>
+                        <span class="text-4xl font-extrabold tracking-tight text-gray-900">${displayBalance}</span>
+                    </div>
+
+                    <div class="flex items-center justify-between text-xs text-gray-500 mb-2.5">
+                        <span>今月かせいだ額: <strong class="text-gray-700">¥${state.hideBalance ? '•••' : child.monthlyEarned.toLocaleString()}</strong></span>
+                        <span>目標: ¥${child.monthlyGoal.toLocaleString()}</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden mb-4">
+                        <div class="h-full bg-gradient-to-r from-payred to-paygold rounded-full transition-all duration-500" style="width: ${goalPercent}%"></div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <button onclick="switchTab('tasks')" class="bg-payred hover:bg-payred-dark text-white font-bold py-2.5 rounded-2xl shadow-sm flex items-center justify-center space-x-1.5 transition btn-bounce text-sm">
+                            <i data-lucide="sparkles" class="w-4 h-4"></i>
+                            <span>お手伝い報告</span>
+                        </button>
+                        <button onclick="switchTab('rewards')" class="bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2.5 rounded-2xl flex items-center justify-center space-x-1.5 transition btn-bounce text-sm">
+                            <i data-lucide="gift" class="w-4 h-4"></i>
+                            <span>ごほうび交換</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 2. クイックアクション（丸いアイコン4つ並び） -->
+                <div class="bg-white rounded-3xl p-4 shadow-sm border border-gray-100">
+                    <div class="grid grid-cols-4 gap-2 text-center">
+                        <button onclick="switchTab('tasks')" class="flex flex-col items-center space-y-1.5 btn-bounce group">
+                            <div class="w-12 h-12 rounded-full bg-payred-light text-payred flex items-center justify-center shadow-sm group-hover:scale-105 transition">
+                                <i data-lucide="check-circle-2" class="w-6 h-6"></i>
+                            </div>
+                            <span class="text-[11px] font-bold text-gray-700 leading-tight">お手伝い<br>報告</span>
+                        </button>
+                        <button onclick="switchTab('rewards')" class="flex flex-col items-center space-y-1.5 btn-bounce group">
+                            <div class="w-12 h-12 rounded-full bg-paygold-light text-yellow-600 flex items-center justify-center shadow-sm group-hover:scale-105 transition">
+                                <i data-lucide="gift" class="w-6 h-6"></i>
+                            </div>
+                            <span class="text-[11px] font-bold text-gray-700 leading-tight">ごほうび<br>交換</span>
+                        </button>
+                        <button onclick="switchTab('history')" class="flex flex-col items-center space-y-1.5 btn-bounce group">
+                            <div class="w-12 h-12 rounded-full bg-paygreen-light text-paygreen flex items-center justify-center shadow-sm group-hover:scale-105 transition">
+                                <i data-lucide="scroll-text" class="w-6 h-6"></i>
+                            </div>
+                            <span class="text-[11px] font-bold text-gray-700 leading-tight">履歴</span>
+                        </button>
+                        <button onclick="openInstallGuide()" class="flex flex-col items-center space-y-1.5 btn-bounce group">
+                            <div class="w-12 h-12 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shadow-sm group-hover:scale-105 transition">
+                                <i data-lucide="smartphone" class="w-6 h-6"></i>
+                            </div>
+                            <span class="text-[11px] font-bold text-gray-700 leading-tight">ホーム<br>追加</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 承認待ちのお知らせ -->
+                ${myPending.length > 0 ? `
+                    <div class="bg-yellow-50 border border-yellow-200 rounded-2xl p-3 flex items-center justify-between">
+                        <div class="flex items-center space-x-2.5">
+                            <span class="text-xl">⏳</span>
+                            <div>
+                                <p class="text-xs font-bold text-yellow-800">ママ・パパの 承認待ち</p>
+                                <p class="text-[11px] text-yellow-700">${myPending.length}件のお手伝いを報告したよ！</p>
+                            </div>
+                        </div>
+                        <button onclick="openParentMode()" class="text-[11px] font-bold bg-yellow-200 text-yellow-900 px-3 py-1.5 rounded-full btn-bounce">かくにん</button>
+                    </div>
+                ` : ''}
+
+                <!-- 3. 今日できるお手伝い（ピックアップ） -->
+                <div>
+                    <div class="flex items-center justify-between mb-2 px-1">
+                        <h2 class="text-sm font-extrabold text-gray-800 flex items-center space-x-1.5">
+                            <span>✨</span><span>今日できるお手伝い</span>
+                        </h2>
+                        <button onclick="switchTab('tasks')" class="text-xs font-bold text-payred">すべて見る ＞</button>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        ${state.tasks.slice(0, 4).map(task => `
+                            <button onclick="reportTask('${task.id}')" class="bg-white p-3.5 rounded-2xl shadow-sm border border-gray-100 text-left flex flex-col justify-between btn-bounce hover:border-payred/30 transition">
+                                <div class="flex items-center justify-between w-full mb-2">
+                                    <span class="text-2xl">${task.icon}</span>
+                                    <span class="bg-payred-light text-payred text-xs font-extrabold px-2 py-0.5 rounded-full">+¥${task.reward}</span>
+                                </div>
+                                <div class="font-bold text-sm text-gray-800 leading-tight mb-2">${escapeHtml(task.title)}</div>
+                                <div class="w-full text-center bg-gray-50 text-payred text-[11px] font-bold py-1.5 rounded-xl border border-gray-100">
+                                    やったよ！
+                                </div>
+                            </button>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderTasksView() {
+            return `
+                <div class="px-1 mb-1">
+                    <h2 class="text-base font-extrabold text-gray-800">お手伝いメニュー</h2>
+                    <p class="text-xs text-gray-500">できたら「やったよ！」をおしてね</p>
+                </div>
+                <div class="space-y-2.5">
+                    ${state.tasks.map(task => `
+                        <div class="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between">
+                            <div class="flex items-center space-x-3">
+                                <div class="w-12 h-12 rounded-2xl bg-gray-50 flex items-center justify-center text-2xl">
+                                    ${task.icon}
+                                </div>
+                                <div>
+                                    <h3 class="font-bold text-sm text-gray-800">${escapeHtml(task.title)}</h3>
+                                    <span class="text-xs font-extrabold text-payred">+¥${task.reward}</span>
+                                </div>
+                            </div>
+                            <button onclick="reportTask('${task.id}')" class="bg-payred hover:bg-payred-dark text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-sm btn-bounce transition">
+                                やったよ！
+                            </button>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        function renderRewardsView() {
+            const child = getActiveChild();
+            return `
+                <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-gray-100 flex items-center justify-between mb-2">
+                    <span class="text-xs font-bold text-gray-500">いま つかえる残高</span>
+                    <span class="text-lg font-extrabold text-payred">¥${state.hideBalance ? '••••' : child.balance.toLocaleString()}</span>
+                </div>
+
+                <div class="px-1 mb-1">
+                    <h2 class="text-base font-extrabold text-gray-800">ごほうびストア</h2>
+                    <p class="text-xs text-gray-500">ためたお金で こうかんしよう！</p>
+                </div>
+
+                <div class="space-y-2.5">
+                    ${state.rewards.map(reward => {
+                        const canAfford = child.balance >= reward.cost;
+                        return `
+                            <div class="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex items-center justify-between ${!canAfford ? 'opacity-75' : ''}">
+                                <div class="flex items-center space-x-3">
+                                    <div class="w-12 h-12 rounded-2xl bg-paygold-light flex items-center justify-center text-2xl">
+                                        ${reward.icon}
+                                    </div>
+                                    <div>
+                                        <h3 class="font-bold text-sm text-gray-800">${escapeHtml(reward.title)}</h3>
+                                        <span class="text-xs font-extrabold text-yellow-600">¥${reward.cost.toLocaleString()}</span>
+                                    </div>
+                                </div>
+                                <button onclick="redeemReward('${reward.id}')" 
+                                    class="${canAfford ? 'bg-paygold hover:bg-yellow-500 text-gray-900' : 'bg-gray-200 text-gray-500'} font-bold text-xs px-4 py-2.5 rounded-xl shadow-sm btn-bounce transition">
+                                    ${canAfford ? 'こうかん' : 'あと¥' + (reward.cost - child.balance)}
+                                </button>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            `;
+        }
+
+        function renderHistoryView() {
+            const child = getActiveChild();
+            const myHistory = state.history
+                .filter(h => h.childId === child.id)
+                .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+            if (myHistory.length === 0) {
+                return `
+                    <div class="text-center py-12 bg-white rounded-3xl shadow-sm border border-gray-100">
+                        <div class="text-4xl mb-2">📖</div>
+                        <p class="font-bold text-gray-600 text-sm">まだ 履歴 がありません</p>
+                        <p class="text-xs text-gray-400 mt-1">お手伝いをしておこづかいをためよう！</p>
+                    </div>
+                `;
+            }
+
+            return `
+                <div class="px-1 mb-1">
+                    <h2 class="text-base font-extrabold text-gray-800">履歴（おこづかい帳）</h2>
+                    <p class="text-xs text-gray-500">${escapeHtml(child.name)}の きろく</p>
+                </div>
+                <div class="bg-white rounded-3xl shadow-sm border border-gray-100 divide-y divide-gray-100 overflow-hidden">
+                    ${myHistory.map(item => {
+                        const d = new Date(item.date);
+                        const dateStr = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+                        const isEarn = item.type === 'earn';
+                        return `
+                            <div class="p-3.5 flex items-center justify-between">
+                                <div class="flex items-center space-x-3">
+                                    <div class="w-10 h-10 rounded-full ${isEarn ? 'bg-payred-light' : 'bg-paygold-light'} flex items-center justify-center text-lg">
+                                        ${item.icon}
+                                    </div>
+                                    <div>
+                                        <p class="font-bold text-sm text-gray-800">${escapeHtml(item.title)}</p>
+                                        <p class="text-[11px] text-gray-400">${dateStr}</p>
+                                    </div>
+                                </div>
+                                <div class="font-extrabold text-sm ${isEarn ? 'text-paygreen' : 'text-payred'}">
+                                    ${isEarn ? '+' : '-'}¥${item.amount.toLocaleString()}
+                                </div>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            `;
+        }
+
+        // ==========================================
+        // 6. アクションロジック
+        // ==========================================
+        function toggleHideBalance() {
+            state.hideBalance = !state.hideBalance;
+            saveData();
+            renderMain();
+        }
+
+        function reportTask(taskId) {
+            const task = state.tasks.find(t => t.id === taskId);
+            const child = getActiveChild();
+            if (!task) return;
+
+            if (state.instantApprove) {
+                addBalance(child.id, task.reward, task.title, task.icon);
+                playChalinSound();
+                triggerConfetti();
+                showToast(`🎉 すごい！「${task.title}」で +¥${task.reward} ゲット！`, 'success');
+            } else {
+                state.pendingReports.push({
+                    id: 'p_' + Date.now(),
+                    childId: child.id,
+                    taskId: task.id,
+                    title: task.title,
+                    reward: task.reward,
+                    icon: task.icon,
+                    date: new Date().toISOString()
+                });
+                saveData();
+                showToast(`📨 「${task.title}」を報告したよ！承認待ち`, 'gold');
+            }
+            renderMain();
+        }
+
+        function addBalance(childId, amount, title, icon) {
+            const child = state.children.find(c => c.id === childId);
+            if (!child) return;
+            child.balance += amount;
+            child.monthlyEarned += amount;
+            state.history.push({
+                id: 'h_' + Date.now(),
+                childId,
+                type: 'earn',
+                title,
+                amount,
+                icon,
+                date: new Date().toISOString()
+            });
+            saveData();
+        }
+
+        function redeemReward(rewardId) {
+            const reward = state.rewards.find(r => r.id === rewardId);
+            const child = getActiveChild();
+            if (!reward) return;
+
+            if (child.balance < reward.cost) {
+                showToast(`あと ¥${reward.cost - child.balance} たりないよ！`, 'error');
+                return;
+            }
+
+            openModal(`
+                <div class="text-center py-2">
+                    <div class="text-5xl mb-3">${reward.icon}</div>
+                    <h3 class="text-lg font-extrabold text-gray-800 mb-1">${escapeHtml(reward.title)}</h3>
+                    <p class="text-sm text-gray-600 mb-5"><strong class="text-payred">¥${reward.cost.toLocaleString()}</strong> つかって<br>ごほうびと こうかんしますか？</p>
+                    <div class="grid grid-cols-2 gap-3">
+                        <button onclick="closeModal()" class="py-3 rounded-2xl bg-gray-100 font-bold text-gray-600 btn-bounce">やめる</button>
+                        <button onclick="confirmRedeem('${reward.id}')" class="py-3 rounded-2xl bg-payred text-white font-bold shadow-md btn-bounce">こうかんする！</button>
+                    </div>
+                </div>
+            `);
+        }
+
+        function confirmRedeem(rewardId) {
+            const reward = state.rewards.find(r => r.id === rewardId);
+            const child = getActiveChild();
+            if (!reward || child.balance < reward.cost) return;
+
+            child.balance -= reward.cost;
+            state.history.push({
+                id: 'h_' + Date.now(),
+                childId: child.id,
+                type: 'spend',
+                title: reward.title,
+                amount: reward.cost,
+                icon: reward.icon,
+                date: new Date().toISOString()
+            });
+            saveData();
+            closeModal();
+            playChalinSound();
+            triggerConfetti();
+            showToast(`🎁 「${reward.title}」とこうかんしたよ！`, 'gold');
+            renderMain();
+        }
+
+        // ==========================================
+        // 7. ママ・パパ（保護者）モード
+        // ==========================================
+        function openParentMode() {
+            const pendingHtml = state.pendingReports.length === 0
+                ? `<p class="text-xs text-gray-400 text-center py-4 bg-gray-50 rounded-2xl">いま 承認待ちの報告はありません</p>`
+                : state.pendingReports.map(p => {
+                    const child = state.children.find(c => c.id === p.childId);
+                    const childName = child ? child.name : 'こども';
+                    return `
+                        <div class="bg-yellow-50 border border-yellow-200 p-3 rounded-2xl flex items-center justify-between mb-2">
+                            <div class="flex items-center space-x-2.5">
+                                <span class="text-2xl">${p.icon}</span>
+                                <div>
+                                    <p class="text-[11px] font-bold text-yellow-800">${escapeHtml(childName)}</p>
+                                    <p class="text-sm font-bold text-gray-800">${escapeHtml(p.title)} <span class="text-payred">(+¥${p.reward})</span></p>
+                                </div>
+                            </div>
+                            <div class="flex space-x-1.5">
+                                <button onclick="rejectReport('${p.id}')" class="px-2.5 py-1.5 bg-white text-gray-500 rounded-xl text-xs font-bold border border-gray-200 btn-bounce">却下</button>
+                                <button onclick="approveReport('${p.id}')" class="px-3 py-1.5 bg-paygreen text-white rounded-xl text-xs font-bold shadow-sm btn-bounce">OK!</button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+
+            const tasksManageHtml = state.tasks.map(t => `
+                <div class="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
+                    <div class="flex items-center space-x-2">
+                        <span class="text-xl">${t.icon}</span>
+                        <span class="text-sm font-bold text-gray-700">${escapeHtml(t.title)}</span>
+                        <span class="text-xs font-bold text-payred">¥${t.reward}</span>
+                    </div>
+                    <button onclick="deleteTask('${t.id}')" class="text-gray-400 hover:text-payred p-1">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            `).join('');
+
+            const rewardsManageHtml = state.rewards.map(r => `
+                <div class="flex items-center justify-between py-2 border-b border-gray-100 last:border-0">
+                    <div class="flex items-center space-x-2">
+                        <span class="text-xl">${r.icon}</span>
+                        <span class="text-sm font-bold text-gray-700">${escapeHtml(r.title)}</span>
+                        <span class="text-xs font-bold text-yellow-600">¥${r.cost}</span>
+                    </div>
+                    <button onclick="deleteReward('${r.id}')" class="text-gray-400 hover:text-payred p-1">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            `).join('');
+
+            openModal(`
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-lg font-extrabold text-gray-800 flex items-center space-x-1.5">
+                        <i data-lucide="shield-check" class="w-5 h-5 text-payred"></i>
+                        <span>ママ・パパ管理モード</span>
+                    </h2>
+                    <button onclick="closeModal()" class="p-1.5 bg-gray-100 rounded-full text-gray-500">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+
+                <!-- 承認待ち -->
+                <div class="mb-5">
+                    <h3 class="text-xs font-bold text-gray-500 mb-2">承認待ちのお手伝い (${state.pendingReports.length}件)</h3>
+                    ${pendingHtml}
+                </div>
+
+                <!-- お手伝い追加 -->
+                <div class="mb-4 bg-gray-50 p-3.5 rounded-2xl">
+                    <h3 class="text-xs font-bold text-gray-700 mb-2">あたらしいお手伝いを追加</h3>
+                    <div class="flex space-x-2 mb-2">
+                        <input id="new-task-icon" type="text" value="🧹" class="w-12 text-center bg-white border border-gray-200 rounded-xl py-2 text-lg" placeholder="絵文字">
+                        <input id="new-task-title" type="text" class="flex-1 bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-bold" placeholder="例：ゴミだし">
+                        <input id="new-task-reward" type="number" value="20" class="w-20 bg-white border border-gray-200 rounded-xl px-2 py-2 text-sm font-bold text-right" placeholder="円">
+                    </div>
+                    <button onclick="addNewTask()" class="w-full bg-gray-900 text-white font-bold py-2 rounded-xl text-xs btn-bounce">＋ お手伝いを追加</button>
+                </div>
+
+                <!-- ごほうび追加 -->
+                <div class="mb-4 bg-paygold-light/60 p-3.5 rounded-2xl">
+                    <h3 class="text-xs font-bold text-gray-700 mb-2">あたらしいごほうびを追加</h3>
+                    <div class="flex space-x-2 mb-2">
+                        <input id="new-reward-icon" type="text" value="🍦" class="w-12 text-center bg-white border border-gray-200 rounded-xl py-2 text-lg" placeholder="絵文字">
+                        <input id="new-reward-title" type="text" class="flex-1 bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-bold" placeholder="例：アイス 1個">
+                        <input id="new-reward-cost" type="number" value="120" class="w-20 bg-white border border-gray-200 rounded-xl px-2 py-2 text-sm font-bold text-right" placeholder="円">
+                    </div>
+                    <button onclick="addNewReward()" class="w-full bg-paygold text-gray-900 font-bold py-2 rounded-xl text-xs btn-bounce">＋ ごほうびを追加</button>
+                </div>
+
+                <!-- 登録済み一覧 -->
+                <div class="mb-4">
+                    <h3 class="text-xs font-bold text-gray-500 mb-1">お手伝い一覧</h3>
+                    <div class="bg-white border border-gray-100 rounded-2xl px-3 mb-3">
+                        ${tasksManageHtml}
+                    </div>
+                    <h3 class="text-xs font-bold text-gray-500 mb-1">ごほうび一覧</h3>
+                    <div class="bg-white border border-gray-100 rounded-2xl px-3">
+                        ${rewardsManageHtml}
+                    </div>
+                </div>
+            `);
+            lucide.createIcons();
+        }
+
+        function approveReport(reportId) {
+            const idx = state.pendingReports.findIndex(p => p.id === reportId);
+            if (idx === -1) return;
+            const report = state.pendingReports.splice(idx, 1)[0];
+            addBalance(report.childId, report.reward, report.title, report.icon);
+            playChalinSound();
+            triggerConfetti();
+            showToast(`✅ 承認しました！ +¥${report.reward}`, 'success');
+            openParentMode();
+            renderMain();
+        }
+
+        function rejectReport(reportId) {
+            state.pendingReports = state.pendingReports.filter(p => p.id !== reportId);
+            saveData();
+            showToast('報告をとりけしました', 'error');
+            openParentMode();
+            renderMain();
+        }
+
+        function addNewTask() {
+            const icon = document.getElementById('new-task-icon').value.trim() || '✨';
+            const title = document.getElementById('new-task-title').value.trim();
+            const reward = parseInt(document.getElementById('new-task-reward').value, 10) || 10;
+            if (!title) {
+                showToast('お手伝いの名前をいれてね', 'error');
+                return;
+            }
+            state.tasks.push({ id: 't_' + Date.now(), title, reward, icon });
+            saveData();
+            showToast(`「${title}」を追加しました！`, 'success');
+            openParentMode();
+            renderMain();
+        }
+
+        function deleteTask(taskId) {
+            state.tasks = state.tasks.filter(t => t.id !== taskId);
+            saveData();
+            openParentMode();
+            renderMain();
+        }
+
+        function addNewReward() {
+            const icon = document.getElementById('new-reward-icon').value.trim() || '🎁';
+            const title = document.getElementById('new-reward-title').value.trim();
+            const cost = parseInt(document.getElementById('new-reward-cost').value, 10) || 100;
+            if (!title) {
+                showToast('ごほうびの名前をいれてね', 'error');
+                return;
+            }
+            state.rewards.push({ id: 'r_' + Date.now(), title, cost, icon });
+            saveData();
+            showToast(`「${title}」を追加しました！`, 'gold');
+            openParentMode();
+            renderMain();
+        }
+
+        function deleteReward(rewardId) {
+            state.rewards = state.rewards.filter(r => r.id !== rewardId);
+            saveData();
+            openParentMode();
+            renderMain();
+        }
+
+        // ==========================================
+        // 8. 設定モーダル（名前・目標金額・即反映・バックアップ・PWA状態）
+        // ==========================================
+        function openSettingsModal() {
+            const child = getActiveChild();
+            const standalone = isStandaloneMode();
+
+            openModal(`
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-lg font-extrabold text-gray-800 flex items-center space-x-1.5">
+                        <i data-lucide="settings" class="w-5 h-5 text-gray-600"></i>
+                        <span>アプリ設定</span>
+                    </h2>
+                    <button onclick="closeModal()" class="p-1.5 bg-gray-100 rounded-full text-gray-500">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+
+                <!-- PWA起動状態バッジ -->
+                <div class="mb-4 flex items-center justify-between p-3 rounded-2xl border ${standalone ? 'bg-green-50 border-green-200' : 'bg-blue-50 border-blue-200'}">
+                    <div class="flex items-center space-x-2">
+                        <i data-lucide="${standalone ? 'check-circle' : 'smartphone'}" class="w-4 h-4 ${standalone ? 'text-paygreen' : 'text-blue-600'}"></i>
+                        <div>
+                            <p class="text-xs font-bold ${standalone ? 'text-green-800' : 'text-blue-800'}">
+                                ${standalone ? 'ホーム画面アプリで起動中' : 'ブラウザで表示中'}
+                            </p>
+                            <p class="text-[10px] ${standalone ? 'text-green-700' : 'text-blue-600'}">
+                                ${standalone ? 'スタンドアロンモード有効' : 'ホーム画面に追加すると全画面で使えます'}
+                            </p>
+                        </div>
+                    </div>
+                    ${!standalone ? `<button onclick="openInstallGuide()" class="text-[11px] font-bold bg-blue-600 text-white px-2.5 py-1.5 rounded-xl btn-bounce">手順</button>` : ''}
+                </div>
+
+                <!-- 子供の名前・目標金額編集 -->
+                <div class="bg-gray-50 p-4 rounded-2xl mb-4 space-y-3">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-600 mb-1">えらんでいる子の名前</label>
+                        <input id="edit-child-name" type="text" value="${escapeHtml(child.name)}" class="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-bold">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-600 mb-1">今月の目標金額（円）</label>
+                        <input id="edit-child-goal" type="number" value="${child.monthlyGoal}" class="w-full bg-white border border-gray-200 rounded-xl px-3 py-2 text-sm font-bold">
+                    </div>
+                    <button onclick="saveChildProfile()" class="w-full bg-payred text-white font-bold text-xs py-2.5 rounded-xl btn-bounce">名前と目標を保存する</button>
+                </div>
+
+                <!-- 即承認モードトグル -->
+                <div class="bg-gray-50 p-4 rounded-2xl mb-4 flex items-center justify-between">
+                    <div>
+                        <p class="text-sm font-bold text-gray-800">ワンタップ即反映モード</p>
+                        <p class="text-[11px] text-gray-500">ONにすると承認なしですぐ残高が増えます</p>
+                    </div>
+                    <button onclick="toggleInstantApprove()" class="w-12 h-7 rounded-full transition relative ${state.instantApprove ? 'bg-paygreen' : 'bg-gray-300'}">
+                        <span class="w-5 h-5 bg-white rounded-full absolute top-1 transition-all ${state.instantApprove ? 'left-6' : 'left-1'} shadow-sm"></span>
+                    </button>
+                </div>
+
+                <!-- JSONバックアップ -->
+                <div class="bg-gray-50 p-4 rounded-2xl mb-4">
+                    <p class="text-xs font-bold text-gray-700 mb-2">データのバックアップ（JSON）</p>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="exportDataJson()" class="bg-white border border-gray-200 text-gray-700 font-bold text-xs py-2.5 rounded-xl flex items-center justify-center space-x-1 btn-bounce">
+                            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                            <span>書き出し</span>
+                        </button>
+                        <button onclick="triggerImportJson()" class="bg-white border border-gray-200 text-gray-700 font-bold text-xs py-2.5 rounded-xl flex items-center justify-center space-x-1 btn-bounce">
+                            <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                            <span>読み込み</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- データ初期化 -->
+                <button onclick="resetAllData()" class="w-full py-3 rounded-2xl border border-red-200 text-payred font-bold text-xs hover:bg-red-50 transition">
+                    データを初期状態にリセットする
+                </button>
+            `);
+            lucide.createIcons();
+        }
+
+        function saveChildProfile() {
+            const newName = document.getElementById('edit-child-name').value.trim();
+            const newGoal = parseInt(document.getElementById('edit-child-goal').value, 10) || 1000;
+            const child = getActiveChild();
+            if (newName) child.name = newName;
+            child.monthlyGoal = Math.max(1, newGoal);
+            saveData();
+            renderHeaderTabs();
+            renderMain();
+            showToast('保存しました！', 'success');
+            closeModal();
+        }
+
+        function toggleInstantApprove() {
+            state.instantApprove = !state.instantApprove;
+            saveData();
+            openSettingsModal();
+        }
+
+        function exportDataJson() {
+            try {
+                const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `otetsudai-pay-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+                showToast('バックアップを書き出しました', 'success');
+            } catch (e) {
+                showToast('書き出しに失敗しました', 'error');
+            }
+        }
+
+        function triggerImportJson() {
+            document.getElementById('import-file-input').click();
+        }
+
+        function handleImportFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const imported = JSON.parse(e.target.result);
+                    if (imported && Array.isArray(imported.children) && Array.isArray(imported.tasks)) {
+                        state = imported;
+                        saveData();
+                        renderHeaderTabs();
+                        renderMain();
+                        closeModal();
+                        showToast('バックアップを読み込みました！', 'gold');
+                    } else {
+                        showToast('ファイル形式が正しくありません', 'error');
+                    }
+                } catch (err) {
+                    showToast('読み込みに失敗しました', 'error');
+                }
+                event.target.value = '';
+            };
+            reader.readAsText(file);
+        }
+
+        function resetAllData() {
+            localStorage.removeItem(STORAGE_KEY);
+            state = JSON.parse(JSON.stringify(DEFAULT_DATA));
+            saveData();
+            renderHeaderTabs();
+            renderMain();
+            closeModal();
+            showToast('データをリセットしました', 'gold');
+        }
+
+        // ==========================================
+        // 9. モーダル & ユーティリティ
+        // ==========================================
+        function openModal(html) {
+            const overlay = document.getElementById('modal-overlay');
+            const content = document.getElementById('modal-content');
+            content.innerHTML = html;
+            overlay.classList.remove('hidden');
+        }
+
+        function closeModal() {
+            document.getElementById('modal-overlay').classList.add('hidden');
+        }
+
+        function escapeHtml(str) {
+            if (!str) return '';
+            return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+
+        document.getElementById('modal-overlay').addEventListener('click', (e) => {
+            if (e.target.id === 'modal-overlay') closeModal();
+        });
+
+        window.onload = function() {
+            renderHeaderTabs();
+            renderMain();
+        };
+    </script>
+</body>
+</html>
